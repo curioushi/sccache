@@ -46,6 +46,22 @@ pub enum CompileResponse {
     UnsupportedCompiler(OsString),
 }
 
+/// Cache status for a compilation.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CacheStatus {
+    /// Cache was not checked or status unknown.
+    #[default]
+    Unknown,
+    /// Cache hit - result was retrieved from cache.
+    Hit,
+    /// Cache miss - compilation was executed.
+    Miss,
+    /// Compilation was not cacheable.
+    NotCacheable,
+    /// Cache error occurred.
+    Error,
+}
+
 /// Information about a finished compile, either from cache or executed locally.
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct CompileFinished {
@@ -59,6 +75,12 @@ pub struct CompileFinished {
     pub stderr: Vec<u8>,
     /// The state of any compiler options passed to control color output.
     pub color_mode: ColorMode,
+    /// The cache status for this compilation.
+    pub cache_status: CacheStatus,
+    /// The output file name (for display purposes).
+    pub output_file: String,
+    /// The total duration of the compilation in milliseconds.
+    pub duration_ms: u64,
 }
 
 /// The contents of a compile request from a client.

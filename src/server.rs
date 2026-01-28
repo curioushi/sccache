@@ -1333,6 +1333,7 @@ where
 
         self.rt
             .spawn(async move {
+                let start_time = std::time::Instant::now();
                 let result = match me.dist_client.get_client().await {
                     Ok(client) => std::panic::AssertUnwindSafe(hasher.get_cached_or_compile(
                         &me,
@@ -1370,6 +1371,7 @@ where
                 let mut cache_write = None;
                 let mut res = CompileFinished {
                     color_mode,
+                    output_file: out_pretty.clone(),
                     ..Default::default()
                 };
 
@@ -1382,17 +1384,18 @@ where
                         match compiled {
                             CompileResult::Error => {
                                 debug!("compile result: cache error");
-
+                                res.cache_status = crate::protocol::CacheStatus::Error;
                                 stats.cache_errors.increment(&kind, &lang);
                             }
                             CompileResult::CacheHit(duration) => {
                                 debug!("compile result: cache hit");
-
+                                res.cache_status = crate::protocol::CacheStatus::Hit;
                                 stats.cache_hits.increment(&kind, &lang);
                                 stats.cache_read_hit_duration += duration;
                             }
                             CompileResult::CacheMiss(miss_type, dt, duration, future) => {
                                 debug!("[{}]: compile result: cache miss", out_pretty);
+                                res.cache_status = crate::protocol::CacheStatus::Miss;
                                 dist_type = dt;
 
                                 match miss_type {
@@ -1416,12 +1419,14 @@ where
                             }
                             CompileResult::NotCached(dt, duration) => {
                                 debug!("[{}]: compile result: not cached", out_pretty);
+                                res.cache_status = crate::protocol::CacheStatus::Miss;
                                 dist_type = dt;
                                 stats.compilations += 1;
                                 stats.compiler_write_duration += duration;
                             }
                             CompileResult::NotCacheable(dt, duration) => {
                                 debug!("[{}]: compile result: not cacheable", out_pretty);
+                                res.cache_status = crate::protocol::CacheStatus::NotCacheable;
                                 dist_type = dt;
                                 stats.compilations += 1;
                                 stats.compiler_write_duration += duration;
@@ -1429,6 +1434,7 @@ where
                             }
                             CompileResult::CompileFailed(dt, duration) => {
                                 debug!("[{}]: compile result: compile failed", out_pretty);
+                                res.cache_status = crate::protocol::CacheStatus::Miss;
                                 dist_type = dt;
                                 stats.compilations += 1;
                                 stats.compiler_write_duration += duration;
@@ -1535,6 +1541,9 @@ where
                         }
                     }
                 }
+
+                // Set the total duration
+                res.duration_ms = start_time.elapsed().as_millis() as u64;
 
                 Ok(res)
             })

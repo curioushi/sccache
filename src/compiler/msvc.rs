@@ -612,7 +612,10 @@ pub fn parse_arguments(
                         .iter_os_strings(),
                 );
             }
-            Some(ExternalIncludePath(_)) => common_args.extend(
+            // Treat -external:I the same as -I (PreprocessorArgumentPath) so that
+            // include paths don't affect the cache key. This is consistent with
+            // how -isystem is handled in GCC/Clang.
+            Some(ExternalIncludePath(_)) => preprocessor_args.extend(
                 arg.normalize(NormalizedDisposition::Separated)
                     .iter_os_strings(),
             ),
@@ -1979,8 +1982,9 @@ mod test {
 
     #[test]
     fn test_parse_arguments_external_include() {
-        // Parsing -external:I relies on -experimental:external being parsed
-        // and placed into common_args.
+        // -external:I is treated like -I (preprocessor arg) so that include
+        // paths don't affect the cache key. This is consistent with how
+        // -isystem is handled in GCC/Clang.
         let args = ovec![
             "-c",
             "foo.c",
@@ -2015,15 +2019,15 @@ mod test {
             )
         );
         assert_eq!(1, outputs.len());
-        assert!(preprocessor_args.is_empty());
+        // -external:I goes to preprocessor_args (like -I) to avoid cache key changes
+        assert_eq!(
+            preprocessor_args,
+            ovec!["-external:I", "path/to/system/includes"]
+        );
+        // Other -external: flags still go to common_args
         assert_eq!(
             common_args,
-            ovec![
-                "-experimental:external",
-                "-external:templates-",
-                "-external:I",
-                "path/to/system/includes"
-            ]
+            ovec!["-experimental:external", "-external:templates-"]
         );
         assert!(!msvc_show_includes);
     }

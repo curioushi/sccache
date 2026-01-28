@@ -623,17 +623,18 @@ where
         let mut common_and_arch_args = self.parsed_args.common_args.clone();
         common_and_arch_args.extend(self.parsed_args.arch_args.to_vec());
 
-        let key = {
-            hash_key(
-                &self.executable_digest,
-                self.parsed_args.language,
-                &common_and_arch_args,
-                &extra_hashes,
-                &env_vars,
-                &preprocessor_output,
-                self.compiler.plusplus(),
-            )
-        };
+        // Normalize arguments before hashing (applies hardcoded patterns)
+        let normalized_args = normalize_arguments(&common_and_arch_args);
+
+        let key = hash_key(
+            &self.executable_digest,
+            self.parsed_args.language,
+            &normalized_args,
+            &extra_hashes,
+            &env_vars,
+            &preprocessor_output,
+            self.compiler.plusplus(),
+        );
 
         // Cache the preprocessing step
         if let Some(preprocessor_key) = preprocessor_key {
@@ -1466,6 +1467,40 @@ static CACHED_ENV_VARS: LazyLock<HashSet<&'static OsStr>> = LazyLock::new(|| {
     .collect()
 });
 
+/// Default hardcoded patterns for normalizing arguments before hashing.
+/// These patterns help improve cache hit rates by removing random/unique parts.
+static DEFAULT_NORMALIZE_PATTERNS: LazyLock<Vec<(regex::Regex, String)>> = LazyLock::new(|| {
+    vec![
+        // Normalize "drone-AbCdEf123XYZ" to "drone"
+        (
+            regex::Regex::new(r"drone-[A-Za-z0-9]+").unwrap(),
+            "drone".to_string(),
+        ),
+    ]
+});
+
+/// Normalize arguments by applying regex patterns.
+/// This helps improve cache hit rates by removing random/unique parts from arguments.
+fn normalize_arguments(arguments: &[OsString]) -> Vec<OsString> {
+    arguments
+        .iter()
+        .map(|arg| {
+            // Try to convert to string for regex processing
+            if let Some(arg_str) = arg.to_str() {
+                let mut result = arg_str.to_string();
+                // Apply default hardcoded patterns
+                for (pattern, replacement) in DEFAULT_NORMALIZE_PATTERNS.iter() {
+                    result = pattern.replace_all(&result, replacement.as_str()).to_string();
+                }
+                OsString::from(result)
+            } else {
+                // If it's not valid UTF-8, keep it as-is
+                arg.clone()
+            }
+        })
+        .collect()
+}
+
 /// Compute the hash key of `compiler` compiling `preprocessor_output` with `args`.
 pub fn hash_key(
     compiler_digest: &str,
@@ -1498,7 +1533,20 @@ pub fn hash_key(
             val.hash(&mut HashToDigest { digest: &mut m });
         }
     }
-    m.update(preprocessor_output);
+
+    // Apply DEFAULT_NORMALIZE_PATTERNS to preprocessor_output to remove random/unique parts
+    // like temporary directory names that differ between builds
+    let normalized_preprocessor_output = if let Ok(output_str) = std::str::from_utf8(preprocessor_output) {
+        let mut result = output_str.to_string();
+        for (pattern, replacement) in DEFAULT_NORMALIZE_PATTERNS.iter() {
+            result = pattern.replace_all(&result, replacement.as_str()).to_string();
+        }
+        result.into_bytes()
+    } else {
+        // If not valid UTF-8, use original bytes
+        preprocessor_output.to_vec()
+    };
+    m.update(&normalized_preprocessor_output);
     m.finish()
 }
 

@@ -445,6 +445,26 @@ fn handle_compile_finished(
     stderr: &mut dyn Write,
 ) -> Result<i32> {
     trace!("handle_compile_finished");
+
+    // Print cache status with output file name and duration
+    let output_file = &response.output_file;
+    let duration_secs = response.duration_ms as f64 / 1000.0;
+    match response.cache_status {
+        crate::protocol::CacheStatus::Hit => {
+            trace!("[{}]: Cache hit ({:.3}s)", output_file, duration_secs);
+        }
+        crate::protocol::CacheStatus::Miss => {
+            trace!("[{}]: Cache miss ({:.3}s)", output_file, duration_secs);
+        }
+        crate::protocol::CacheStatus::NotCacheable => {
+            trace!("[{}]: Not cacheable ({:.3}s)", output_file, duration_secs);
+        }
+        crate::protocol::CacheStatus::Error => {
+            trace!("[{}]: Cache error ({:.3}s)", output_file, duration_secs);
+        }
+        crate::protocol::CacheStatus::Unknown => {}
+    }
+
     fn write_output(
         stream: impl IsTerminal,
         writer: &mut dyn Write,
